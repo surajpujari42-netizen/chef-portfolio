@@ -160,12 +160,12 @@
       </div>
       <p style="font-size:15px;line-height:1.55;max-width:34ch;margin:0 0 10px;text-wrap:pretty">Own recipes, developed and shot in working kitchens. Open any plate full size.</p>
     </div>
-    <div data-noscrollbar="1" style="display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -4vw;padding:24px 4vw 18px;border-bottom:2px solid var(--color-text)">
+    <div data-noscrollbar="1" data-filters="1" role="group" aria-label="Filter dishes" style="position:sticky;top:{{ stickyTop }};z-index:20;background:var(--color-bg);display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -4vw;padding:16px 4vw;border-bottom:2px solid var(--color-text)">
       <sc-for list="{{ filters }}" as="f" hint-placeholder-count="7">
-        <button onClick="{{ f.select }}" style="{{ f.style }}">{{ f.label }}</button>
+        <button onClick="{{ f.select }}" aria-pressed="{{ f.pressed }}" style="{{ f.style }}">{{ f.label }}</button>
       </sc-for>
     </div>
-    <div style="columns:{{ cols }};column-gap:{{ colGap }};padding:{{ colGap }} 0 0;border-bottom:2px solid var(--color-text)">
+    <div data-grid="1" style="columns:{{ cols }};column-gap:{{ colGap }};padding:{{ colGap }} 0 0;border-bottom:2px solid var(--color-text)">
       <sc-for list="{{ shown }}" as="d" hint-placeholder-count="12">
         <button data-card="1" onClick="{{ d.open }}" style="border:2px solid var(--color-text);margin:0 0 {{ colGap }};padding:0;width:100%;background:var(--color-bg);cursor:pointer;font:inherit;color:inherit;display:block;break-inside:avoid;position:relative;opacity:0;transform:translateY(48px) scale(0.97);transition:opacity .7s ease,transform .8s cubic-bezier(.2,.7,.2,1),border-color .3s ease" style-hover="border-color:var(--color-accent)">
           <span style="position:relative;display:block;width:100%;overflow:hidden;clip-path:inset(0 0 100% 0);transition:clip-path .9s cubic-bezier(.7,0,.2,1)">
@@ -336,6 +336,7 @@ class Component extends DCLogic {
   state = { cat: 'All', active: null, mobile: typeof window !== 'undefined' && window.innerWidth < 760, menu: false, bar: false };
 
   componentDidMount() {
+    this.prevState = { ...this.state };
     this.reveal();
     this.revealCards();
     this.watchThemes();
@@ -359,9 +360,12 @@ class Component extends DCLogic {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('scroll', this.onScroll, { passive: true });
   }
-  componentDidUpdate(pp, ps) {
+  componentDidUpdate() {
+    // The runtime passes no previous state, so keep our own copy.
+    const ps = this.prevState || this.state;
+    this.prevState = { ...this.state };
     this.reveal();
-    if (ps.cat !== this.state.cat) this.resetCards();
+    if (ps.cat !== this.state.cat) { this.resetCards(); this.showFiltered(); }
     if (ps.mobile !== this.state.mobile) this.watchThemes();
     if (ps.menu !== this.state.menu) document.body.style.overflow = this.state.menu ? 'hidden' : '';
     this.revealCards();
@@ -370,17 +374,30 @@ class Component extends DCLogic {
   resetCards() {
     document.querySelectorAll('[data-card]').forEach((c) => {
       c.removeAttribute('data-shown');
+      const ct = c.style.transition;
       c.style.transition = 'none';
       c.style.opacity = '0';
       c.style.transform = 'translateY(48px) scale(0.97)';
       const inner = c.firstElementChild;
+      const it = inner ? inner.style.transition : '';
       if (inner) { inner.style.transition = 'none'; inner.style.animation = 'none'; inner.style.clipPath = 'inset(0 0 100% 0)'; }
       void c.offsetWidth;
-      c.style.transition = '';
-      if (inner) inner.style.transition = '';
+      c.style.transition = ct;
+      if (inner) inner.style.transition = it;
     });
     if (this.cardIO) this.cardIO.disconnect();
     this.cardIO = null;
+  }
+
+  showFiltered() {
+    const bar = document.querySelector('[data-filters]');
+    const grid = document.querySelector('[data-grid]');
+    if (!bar || !grid) return;
+    // Scrolled into the old list: bring the start of the new one under the filter bar.
+    const gap = grid.getBoundingClientRect().top - parseFloat(getComputedStyle(bar).top) - bar.offsetHeight;
+    if (gap < -1) window.scrollTo({ top: window.scrollY + gap, behavior: 'instant' });
+    const on = bar.querySelector('[aria-pressed="true"]');
+    if (on) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
   }
 
   revealCards() {
@@ -503,6 +520,7 @@ class Component extends DCLogic {
       mobile: m,
       desktop: !m,
       cols: m ? '2' : min + 'px',
+      stickyTop: m ? '64px' : '44px',
       colGap: m ? '8px' : '12px',
       imgStyle: m
         ? 'display:block;width:100%;height:auto;transition:transform .8s cubic-bezier(.2,.7,.2,1)'
@@ -536,8 +554,9 @@ class Component extends DCLogic {
         const on = this.state.cat === label;
         return {
           label,
+          pressed: on ? 'true' : 'false',
           select: () => this.setState({ cat: label }),
-          style: 'font:inherit;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;padding:11px 17px;cursor:pointer;transition:background .25s ease,color .25s ease;border:2px solid ' +
+          style: 'flex:none;white-space:nowrap;min-height:44px;font:inherit;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;padding:11px 17px;cursor:pointer;transition:background .25s ease,color .25s ease;border:2px solid ' +
             (on ? 'var(--color-accent)' : 'var(--color-text)') + ';background:' + (on ? 'var(--color-accent)' : 'transparent') +
             ';color:' + (on ? '#ffffff' : 'var(--color-text)')
         };
